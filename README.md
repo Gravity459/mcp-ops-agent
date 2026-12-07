@@ -31,3 +31,20 @@ Add this to `%APPDATA%\Claude\claude_desktop_config.json`, then fully restart Cl
 ```
 
 Ask Claude: "ping my mcp-ops-agent server".
+
+## Tools
+
+| Tool | What it returns |
+|---|---|
+| `ping` | `pong` (server is alive) |
+| `list_apps` | Managed containers (label `ops.app=true`): name, status, health, image, http_port |
+| `get_metrics(app)` | CPU %, memory MB, and for web apps response time (ms) and 5xx error rate |
+| `get_logs(app, lines=50)` | Last 1 to 500 log lines |
+
+Try: "Is my shop site healthy? Check the metrics and logs."
+
+## Tests
+
+```
+uv run pytest
+```
