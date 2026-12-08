@@ -13,6 +13,7 @@ import docker
 from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
+import actions
 import anomaly
 import docker_ops
 from sampler import Sampler
@@ -62,7 +63,7 @@ def _run(fn, *args):
     """Turn expected failures into clear tool errors the model can read."""
     try:
         return fn(docker_client(), *args)
-    except docker_ops.AppNotFound as e:
+    except (docker_ops.AppNotFound, actions.ActionRefused) as e:
         raise ToolError(str(e))
     except docker.errors.DockerException as e:
         raise ToolError(f"Docker error: {e}")
@@ -133,6 +134,40 @@ def detect_anomalies(app: str | None = None) -> list[dict]:
         current = _run(docker_ops.get_metrics, name)
         results.append(anomaly.detect(current, sampler.history(name)))
     return results
+
+
+@mcp.tool()
+def restart_app(app: str, confirm: bool = False) -> dict:
+    """Restart one app's container (also starts it if it is stopped).
+
+    SAFETY: without confirm=true nothing happens; you get back what would be
+    done. Always ask the user first, and only call with confirm=true after
+    they say yes. Waits up to 30 s for the app to be running (and healthy).
+    Every call is written to the audit log.
+    """
+    log.info("restart_app called for %s (confirm=%s)", app, confirm)
+    return _run(actions.restart_app, app, confirm)
+
+
+@mcp.tool()
+def clear_cache(app: str, confirm: bool = False) -> dict:
+    """Clear the PHP OPcache of a web app (graceful Apache reload, no downtime).
+
+    SAFETY: without confirm=true nothing happens. Ask the user first.
+    Only works on web apps (not on the database). Logged to the audit log.
+    """
+    log.info("clear_cache called for %s (confirm=%s)", app, confirm)
+    return _run(actions.clear_cache, app, confirm)
+
+
+@mcp.tool()
+def get_audit_log(limit: int = 20) -> list[dict]:
+    """Recent actions and proposals from the audit log (newest last, max 200).
+
+    Shows what was proposed, what the user confirmed, and the outcome.
+    """
+    log.info("get_audit_log called (limit=%d)", limit)
+    return actions.read_audit(limit)
 
 
 if __name__ == "__main__":

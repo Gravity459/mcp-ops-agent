@@ -13,7 +13,7 @@ cp .env.example .env
 docker compose up -d --build
 ```
 
-Open http://localhost:8080. You should see the database time.
+Open http://localhost:5000. You should see the database time.
 
 ## Connect Claude Desktop
 
@@ -41,6 +41,13 @@ Ask Claude: "ping my mcp-ops-agent server".
 | `get_metrics(app)` | CPU %, memory MB, and for web apps response time (ms) and 5xx error rate |
 | `get_logs(app, lines=50)` | Last 1 to 500 log lines |
 | `detect_anomalies(app=None)` | Rolling z-score of each metric against the last ~5 minutes; flags \|z\| >= 3 and metrics that stopped reporting |
+
+| `restart_app(app, confirm=false)` | Restarts a container and waits until it is running/healthy. Does nothing without `confirm=true` |
+| `clear_cache(app, confirm=false)` | Clears PHP OPcache with a graceful Apache reload (web apps only). Does nothing without `confirm=true` |
+| `get_audit_log(limit=20)` | Recent proposals and actions from `logs/audit.jsonl` |
+
+Action tools are safe by default: the first call only describes what would happen,
+and every proposal and action is written to the audit log.
 
 A background sampler records every app's metrics every 10 s (last 30 samples, in memory).
 Anomaly checks start after about 10 samples (~100 s).
