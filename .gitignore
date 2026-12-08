@@ -11,3 +11,6 @@ wheels/
 
 # Secrets
 .env
+
+# Audit log (runtime data)
+logs/
