@@ -40,8 +40,12 @@ Ask Claude: "ping my mcp-ops-agent server".
 | `list_apps` | Managed containers (label `ops.app=true`): name, status, health, image, http_port |
 | `get_metrics(app)` | CPU %, memory MB, and for web apps response time (ms) and 5xx error rate |
 | `get_logs(app, lines=50)` | Last 1 to 500 log lines |
+| `detect_anomalies(app=None)` | Rolling z-score of each metric against the last ~5 minutes; flags \|z\| >= 3 and metrics that stopped reporting |
 
-Try: "Is my shop site healthy? Check the metrics and logs."
+A background sampler records every app's metrics every 10 s (last 30 samples, in memory).
+Anomaly checks start after about 10 samples (~100 s).
+
+Try: "Is my shop site healthy? Check the metrics and logs." or "Is anything unusual right now?"
 
 ## Tests
 

@@ -6,20 +6,46 @@ Never print() here: stdout carries the MCP protocol. Use logging (stderr).
 """
 
 import logging
+from contextlib import asynccontextmanager
 from functools import cache
 
 import docker
 from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
+import anomaly
 import docker_ops
+from sampler import Sampler
 
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("mcp-ops-agent")
 
+
+def _collect_all() -> dict[str, dict]:
+    """One metrics sample for every managed app (used by the sampler)."""
+    client = docker_client()
+    return {a["name"]: docker_ops.get_metrics(client, a["name"])
+            for a in docker_ops.list_apps(client)}
+
+
+sampler = Sampler(_collect_all)
+
+
+@asynccontextmanager
+async def lifespan(server):
+    """Run the background sampler for as long as the MCP server runs."""
+    sampler.start()
+    log.info("sampler started")
+    try:
+        yield {}
+    finally:
+        sampler.stop()
+
+
 mcp = MCPServer(
     "mcp-ops-agent",
     instructions="Ops tools for a hosted PHP + MySQL site running in Docker.",
+    lifespan=lifespan,
 )
 
 
@@ -54,7 +80,6 @@ def wake_up() -> str:
     log.info("wake_up called")
     return "I am awake boss!"
 
-
 @mcp.tool()
 def list_apps() -> list[dict]:
     """List the hosted apps (Docker containers) this server manages.
@@ -72,7 +97,8 @@ def get_metrics(app: str) -> dict:
 
     Returns cpu_percent, memory_mb and, for web apps, response_ms
     (time to load /health.php) and error_rate (share of 5xx responses
-    in the last 200 log lines). None means not available.
+    in the last 60 seconds; 0.0 if there were no requests). None means
+    not available.
     """
     log.info("get_metrics called for %s", app)
     return _run(docker_ops.get_metrics, app)
@@ -87,6 +113,26 @@ def get_logs(app: str, lines: int = 50) -> dict:
     """
     log.info("get_logs called for %s (%d lines)", app, lines)
     return _run(docker_ops.get_logs, app, lines)
+
+
+@mcp.tool()
+def detect_anomalies(app: str | None = None) -> list[dict]:
+    """Check apps for unusual metrics compared with their own recent history.
+
+    Takes a fresh sample and compares it with the last ~5 minutes
+    (rolling z-score, |z| >= 3 = anomaly) for cpu_percent, memory_mb,
+    response_ms and error_rate. direction is 'up', 'down' or 'missing'
+    (no reading any more, e.g. the app stopped). Needs about 10 samples
+    (~100 s after start) before it judges; until then status is 'warming_up'.
+    Pass an app name, or leave empty to check every app.
+    """
+    log.info("detect_anomalies called for %s", app or "all apps")
+    names = [app] if app else [a["name"] for a in _run(docker_ops.list_apps)]
+    results = []
+    for name in names:
+        current = _run(docker_ops.get_metrics, name)
+        results.append(anomaly.detect(current, sampler.history(name)))
+    return results
 
 
 if __name__ == "__main__":

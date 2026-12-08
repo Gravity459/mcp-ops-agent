@@ -6,13 +6,15 @@ with a fake Docker client (no Docker needed in tests).
 
 import re
 import time
+from datetime import datetime, timedelta, timezone
 
 import httpx
 
 APP_LABEL = "ops.app=true"
 SERVICE_LABEL = "com.docker.compose.service"
 HEALTH_PATH = "/health.php"
-LOG_SCAN_LINES = 200  # recent log lines used for the 5xx error rate
+ERROR_WINDOW_S = 60  # error rate looks at requests from the last minute
+LOG_SCAN_LINES = 2000  # safety cap on lines read for the error rate
 MAX_LOG_LINES = 500
 
 # Apache access log line: ... "GET / HTTP/1.1" 500 226 ...
@@ -111,8 +113,11 @@ def response_ms(port: int, timeout: float = 5.0) -> float | None:
     return round((time.perf_counter() - start) * 1000, 1)
 
 
-def read_logs(container, lines: int) -> list[str]:
-    raw = container.logs(tail=lines, timestamps=False)
+def read_logs(container, lines: int, since: datetime | None = None) -> list[str]:
+    kwargs = {"tail": lines, "timestamps": False}
+    if since is not None:
+        kwargs["since"] = since
+    raw = container.logs(**kwargs)
     return raw.decode("utf-8", errors="replace").splitlines()
 
 
@@ -131,7 +136,12 @@ def get_metrics(client, app: str) -> dict:
     if port is None:  # not a web app (e.g. MySQL): no HTTP metrics
         return result | {"response_ms": None, "error_rate": None, "requests_sampled": 0}
 
-    rate, sampled = error_rate(read_logs(c, LOG_SCAN_LINES))
+    # Time window, not a line count: old errors age out after a minute,
+    # and a new outage shows up at once instead of being diluted.
+    since = datetime.now(timezone.utc) - timedelta(seconds=ERROR_WINDOW_S)
+    rate, sampled = error_rate(read_logs(c, LOG_SCAN_LINES, since=since))
+    if rate is None:
+        rate = 0.0  # a web app with no requests this minute had no errors
     return result | {"response_ms": response_ms(port), "error_rate": rate,
                      "requests_sampled": sampled}
 

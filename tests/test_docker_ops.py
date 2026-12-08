@@ -1,5 +1,7 @@
 """Unit tests for docker_ops with a fake Docker client (no Docker needed)."""
 
+from datetime import datetime, timezone
+
 import pytest
 
 import docker_ops
@@ -18,8 +20,9 @@ class FakeContainer:
         self._stats = stats
         self.log_calls = []
 
-    def logs(self, tail, timestamps=False):
+    def logs(self, tail, timestamps=False, since=None):
         self.log_calls.append(tail)
+        self.since = since
         return self._logs
 
     def stats(self, stream=False):
@@ -122,6 +125,20 @@ def test_get_metrics_web(monkeypatch):
     m = docker_ops.get_metrics(FakeClient([web(logs=ACCESS_LOGS, stats=STATS)]), "web")
     assert m == {"app": "web", "status": "running", "cpu_percent": 40.0, "memory_mb": 40.0,
                  "response_ms": 12.5, "error_rate": 0.667, "requests_sampled": 3}
+
+
+def test_error_rate_only_reads_the_last_minute(monkeypatch):
+    monkeypatch.setattr(docker_ops, "response_ms", lambda port: 1.0)
+    c = web(logs=ACCESS_LOGS, stats=STATS)
+    docker_ops.get_metrics(FakeClient([c]), "web")
+    age = (datetime.now(timezone.utc) - c.since).total_seconds()
+    assert 59 <= age <= 61
+
+
+def test_web_without_requests_has_zero_error_rate(monkeypatch):
+    monkeypatch.setattr(docker_ops, "response_ms", lambda port: 1.0)
+    m = docker_ops.get_metrics(FakeClient([web(logs=b"", stats=STATS)]), "web")
+    assert m["error_rate"] == 0.0 and m["requests_sampled"] == 0
 
 
 def test_get_metrics_db_has_no_http_metrics():
