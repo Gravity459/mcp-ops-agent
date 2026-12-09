@@ -38,7 +38,7 @@ Ask Claude: "ping my mcp-ops-agent server".
 |---|---|
 | `ping` | `pong` (server is alive) |
 | `list_apps` | Managed containers (label `ops.app=true`): name, status, health, image, http_port |
-| `get_metrics(app)` | CPU %, memory MB, and for web apps response time (ms) and 5xx error rate |
+| `get_metrics(app)` | CPU %, memory MB, and for web apps response time (ms), home page status right now, and 5xx error rate (last 60 s) |
 | `get_logs(app, lines=50)` | Last 1 to 500 log lines |
 | `detect_anomalies(app=None)` | Rolling z-score of each metric against the last ~5 minutes; flags \|z\| >= 3 and metrics that stopped reporting |
 
@@ -53,6 +53,21 @@ A background sampler records every app's metrics every 10 s (last 30 samples, in
 Anomaly checks start after about 10 samples (~100 s).
 
 Try: "Is my shop site healthy? Check the metrics and logs." or "Is anything unusual right now?"
+
+## Run the agent
+
+A LangGraph agent connects to the MCP server as a client, investigates,
+explains the root cause, and asks you before any action runs.
+
+```
+# needs GEMINI_API_KEY in .env (free tier works)
+uv run agent/ops_agent.py "My shop site is broken. Find out why and fix it."
+uv run agent/ops_agent.py          # chat mode
+```
+
+Two safety locks: the agent pauses for your y/n before `restart_app` or
+`clear_cache` (LangGraph human-in-the-loop), and the server itself refuses
+to act without `confirm=true`.
 
 ## Tests
 

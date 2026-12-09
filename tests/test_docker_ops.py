@@ -114,6 +114,16 @@ def test_error_rate_counts_only_access_lines():
     assert docker_ops.error_rate(lines) == (0.667, 3)
 
 
+def test_error_rate_skips_our_own_probes():
+    probe = ('1.2.3.4 - - [07/Dec/2026:10:19:30 +0000] "GET / HTTP/1.1" 500 226 "-" '
+             '"mcp-ops-agent-probe"')
+    assert docker_ops.error_rate([probe]) == (None, 0)
+
+
+def test_home_status_none_when_site_is_down():
+    assert docker_ops.home_status(1, timeout=0.5) is None
+
+
 def test_error_rate_none_without_requests():
     assert docker_ops.error_rate(["mysqld: ready for connections"]) == (None, 0)
 
@@ -122,13 +132,16 @@ def test_error_rate_none_without_requests():
 
 def test_get_metrics_web(monkeypatch):
     monkeypatch.setattr(docker_ops, "response_ms", lambda port: 12.5)
+    monkeypatch.setattr(docker_ops, "home_status", lambda port: 500)
     m = docker_ops.get_metrics(FakeClient([web(logs=ACCESS_LOGS, stats=STATS)]), "web")
     assert m == {"app": "web", "status": "running", "cpu_percent": 40.0, "memory_mb": 40.0,
-                 "response_ms": 12.5, "error_rate": 0.667, "requests_sampled": 3}
+                 "response_ms": 12.5, "home_status": 500, "error_rate": 0.667,
+                 "requests_sampled": 3}
 
 
 def test_error_rate_only_reads_the_last_minute(monkeypatch):
     monkeypatch.setattr(docker_ops, "response_ms", lambda port: 1.0)
+    monkeypatch.setattr(docker_ops, "home_status", lambda port: 200)
     c = web(logs=ACCESS_LOGS, stats=STATS)
     docker_ops.get_metrics(FakeClient([c]), "web")
     age = (datetime.now(timezone.utc) - c.since).total_seconds()
@@ -137,6 +150,7 @@ def test_error_rate_only_reads_the_last_minute(monkeypatch):
 
 def test_web_without_requests_has_zero_error_rate(monkeypatch):
     monkeypatch.setattr(docker_ops, "response_ms", lambda port: 1.0)
+    monkeypatch.setattr(docker_ops, "home_status", lambda port: 200)
     m = docker_ops.get_metrics(FakeClient([web(logs=b"", stats=STATS)]), "web")
     assert m["error_rate"] == 0.0 and m["requests_sampled"] == 0
 

@@ -13,6 +13,8 @@ import httpx
 APP_LABEL = "ops.app=true"
 SERVICE_LABEL = "com.docker.compose.service"
 HEALTH_PATH = "/health.php"
+HOME_PATH = "/"
+PROBE_AGENT = "mcp-ops-agent-probe"  # User-Agent of our own checks
 ERROR_WINDOW_S = 60  # error rate looks at requests from the last minute
 LOG_SCAN_LINES = 2000  # safety cap on lines read for the error rate
 MAX_LOG_LINES = 500
@@ -90,12 +92,14 @@ def memory_mb(stats: dict) -> float:
 def error_rate(log_lines: list[str]) -> tuple[float | None, int]:
     """Share of HTTP responses that were 5xx. None when there were no requests.
 
-    Our own /health.php probes are skipped so they do not dilute the rate.
+    Our own probes (health page, home page check) are skipped, so only
+    real visitors count.
     """
     codes = [
         int(m.group(1))
         for line in log_lines
-        if HEALTH_PATH not in line and (m := ACCESS_LINE.search(line))
+        if PROBE_AGENT not in line and HEALTH_PATH not in line
+        and (m := ACCESS_LINE.search(line))
     ]
     if not codes:
         return None, 0
@@ -103,14 +107,30 @@ def error_rate(log_lines: list[str]) -> tuple[float | None, int]:
     return round(errors / len(codes), 3), len(codes)
 
 
+def _probe(port: int, path: str, timeout: float):
+    return httpx.get(f"http://localhost:{port}{path}", timeout=timeout,
+                     headers={"User-Agent": PROBE_AGENT})
+
+
 def response_ms(port: int, timeout: float = 5.0) -> float | None:
     """Time a GET to the health page. None when the site does not answer."""
     start = time.perf_counter()
     try:
-        httpx.get(f"http://localhost:{port}{HEALTH_PATH}", timeout=timeout)
+        _probe(port, HEALTH_PATH, timeout)
     except httpx.HTTPError:
         return None
     return round((time.perf_counter() - start) * 1000, 1)
+
+
+def home_status(port: int, timeout: float = 5.0) -> int | None:
+    """HTTP status of the home page right now (it uses the DB). None = no answer.
+
+    Unlike error_rate (last 60 s), this shows at once whether a fix worked.
+    """
+    try:
+        return _probe(port, HOME_PATH, timeout).status_code
+    except httpx.HTTPError:
+        return None
 
 
 def read_logs(container, lines: int, since: datetime | None = None) -> list[str]:
@@ -126,15 +146,16 @@ def get_metrics(client, app: str) -> dict:
     result = {"app": _app_name(c), "status": c.status}
     if c.status != "running":
         # A stopped container has no live stats: say so instead of guessing.
-        return result | {"cpu_percent": None, "memory_mb": None,
-                         "response_ms": None, "error_rate": None, "requests_sampled": 0}
+        return result | {"cpu_percent": None, "memory_mb": None, "response_ms": None,
+                         "home_status": None, "error_rate": None, "requests_sampled": 0}
 
     stats = c.stats(stream=False)  # waits ~1 s so CPU has two samples
     result |= {"cpu_percent": cpu_percent(stats), "memory_mb": memory_mb(stats)}
 
     port = host_port(c)
     if port is None:  # not a web app (e.g. MySQL): no HTTP metrics
-        return result | {"response_ms": None, "error_rate": None, "requests_sampled": 0}
+        return result | {"response_ms": None, "home_status": None,
+                         "error_rate": None, "requests_sampled": 0}
 
     # Time window, not a line count: old errors age out after a minute,
     # and a new outage shows up at once instead of being diluted.
@@ -142,8 +163,8 @@ def get_metrics(client, app: str) -> dict:
     rate, sampled = error_rate(read_logs(c, LOG_SCAN_LINES, since=since))
     if rate is None:
         rate = 0.0  # a web app with no requests this minute had no errors
-    return result | {"response_ms": response_ms(port), "error_rate": rate,
-                     "requests_sampled": sampled}
+    return result | {"response_ms": response_ms(port), "home_status": home_status(port),
+                     "error_rate": rate, "requests_sampled": sampled}
 
 
 def get_logs(client, app: str, lines: int = 50) -> dict:

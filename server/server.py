@@ -97,9 +97,11 @@ def get_metrics(app: str) -> dict:
     """Get live health metrics for one app (e.g. 'web' or 'db').
 
     Returns cpu_percent, memory_mb and, for web apps, response_ms
-    (time to load /health.php) and error_rate (share of 5xx responses
-    in the last 60 seconds; 0.0 if there were no requests). None means
-    not available.
+    (time to load /health.php), home_status (HTTP status of the home page
+    right now, e.g. 200 or 500; best check that a fix worked) and error_rate
+    (share of 5xx responses from real visitors in the last 60 seconds; it
+    lags, so old errors still count for up to a minute after a fix).
+    None means not available.
     """
     log.info("get_metrics called for %s", app)
     return _run(docker_ops.get_metrics, app)
