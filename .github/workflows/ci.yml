@@ -1,0 +1,53 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Installs uv; uv then installs the Python version from .python-version.
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          enable-cache: true
+
+      # --locked fails if uv.lock is out of date with pyproject.toml.
+      - name: Install dependencies
+        run: uv sync --locked
+
+      # No Docker or API key needed: Docker and the LLM are faked in unit tests.
+      - name: Run tests
+        run: uv run pytest -q
+
+  # Quality gate on the saved eval results. No API key, no live calls.
+  eval-gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          enable-cache: true
+
+      - name: Install dependencies
+        run: uv sync --locked --no-dev
+
+      # Overall score >= 90% and no action on a healthy site (evals/gate.py).
+      - name: Score thresholds
+        run: uv run python evals/gate.py
+
+      # latest.md must match latest.json.
+      - name: Results table is up to date
+        run: uv run python evals/report.py --check
+
+  # The customer-site image must build.
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build web image
+        run: docker build -f docker/web.Dockerfile -t mcp-ops-web .

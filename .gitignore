@@ -14,3 +14,6 @@ wheels/
 
 # Audit log (runtime data)
 logs/
+
+# Eval resume cache (runtime data)
+evals/results/cache.jsonl

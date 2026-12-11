@@ -42,18 +42,20 @@ def ping() -> str:
     return "pong"
 
 
-def scripted_run():
+def scripted_run(restart_args=None):
+    args = restart_args if restart_args is not None else {"app": "db", "confirm": True}
     return ScriptedModel(messages=iter([
         AIMessage(content="", tool_calls=[{"name": "list_apps", "args": {}, "id": "1"}]),
         AIMessage(content="", tool_calls=[
-            {"name": "restart_app", "args": {"app": "db", "confirm": True}, "id": "2"}]),
+            {"name": "restart_app", "args": args, "id": "2"}]),
         AIMessage(content="Root cause: db stopped.\nAction taken: see above."),
     ]))
 
 
-def run(approve):
+def run(approve, restart_args=None):
     calls.clear()
-    agent = ops_agent.build_agent(scripted_run(), [list_apps, restart_app])
+    tools = ops_agent.select_tools([list_apps, restart_app])
+    agent = ops_agent.build_agent(scripted_run(restart_args), tools)
     return asyncio.run(ops_agent.ask_agent(agent, "my site is down", "t1", approve=approve))
 
 
@@ -90,3 +92,20 @@ def test_read_tools_do_not_ask():
 def test_final_text_handles_content_blocks():
     msgs = [AIMessage(content=[{"type": "text", "text": "Root cause: x"}])]
     assert ops_agent.final_text(msgs) == "Root cause: x"
+
+
+def test_action_tools_hide_the_confirm_flag():
+    wrapped = {t.name: t for t in ops_agent.select_tools([list_apps, restart_app])}
+    assert "confirm" not in wrapped["restart_app"].args
+    assert "approval" in wrapped["restart_app"].description
+
+
+def test_approved_action_runs_even_if_model_sends_confirm_false():
+    # db_down eval bug (10 Dec): model sent confirm=false and nothing was fixed.
+    run(lambda req: {"type": "approve"}, restart_args={"app": "db", "confirm": False})
+    assert calls == ["list_apps", "restart_app:db:True"]
+
+
+def test_approved_action_runs_without_confirm_arg():
+    run(lambda req: {"type": "approve"}, restart_args={"app": "db"})
+    assert calls == ["list_apps", "restart_app:db:True"]
