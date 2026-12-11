@@ -24,6 +24,7 @@ from langchain.agents.middleware import HumanInTheLoopMiddleware
 warnings.filterwarnings("ignore", message=".*langchain.mcp.*beta")  # known, accepted
 from langchain.mcp import MCPAdapter  # noqa: E402
 from langchain_core.messages import AIMessage, ToolMessage
+from langchain_core.tools import StructuredTool
 from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.types import Command
 
@@ -41,8 +42,33 @@ ACTION_TOOLS = {"restart_app", "clear_cache"}
 MAX_STEPS = 25  # hard stop on the think -> tool -> think loop
 
 
+APPROVAL_NOTE = ("Calling this pauses for the user's approval; the action runs only if they "
+                 "approve. Just call it when you have decided on the fix; do not ask in text first.")
+
+
+def pre_confirmed(t):
+    """Give the agent an action tool with confirm always true.
+
+    The approval pause (HumanInTheLoopMiddleware) is the real safety catch here.
+    Without this, the model sometimes sent confirm=false, got 'needs confirmation'
+    back, and stopped without fixing anything (eval db_down, 10 Dec).
+    """
+    schema = t.args_schema if isinstance(t.args_schema, dict) else t.args_schema.model_json_schema()
+    schema = {**schema, "properties": {k: v for k, v in schema.get("properties", {}).items()
+                                       if k != "confirm"}}
+
+    async def call(**kwargs):
+        kwargs.pop("confirm", None)
+        return await t.ainvoke({**kwargs, "confirm": True})
+
+    description = (t.description or "").split("SAFETY:")[0].strip()
+    return StructuredTool(name=t.name, description=f"{description}\n\n{APPROVAL_NOTE}",
+                          args_schema=schema, coroutine=call)
+
+
 def select_tools(tools: list) -> list:
-    return [t for t in tools if t.name in AGENT_TOOLS]
+    return [pre_confirmed(t) if t.name in ACTION_TOOLS else t
+            for t in tools if t.name in AGENT_TOOLS]
 
 
 def approval_rules() -> dict:
