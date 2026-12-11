@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>MCP Ops Agent</title>
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='5' fill='%234ade80'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <div class="brand">
+      <span class="dot" aria-hidden="true"></span>
+      <h1>MCP Ops Agent</h1>
+    </div>
+    <button id="new-chat" class="ghost" type="button" aria-label="Start a new chat">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+      <span>New chat</span>
+    </button>
+  </header>
+
+  <main id="log" class="log" aria-live="polite" aria-busy="false">
+    <section id="empty" class="empty">
+      <h2>What's wrong with your site?</h2>
+      <p>I check your apps through MCP tools, find the root cause, and ask before changing anything.</p>
+      <div class="suggestions">
+        <button type="button" class="suggestion">My shop site is broken. Find out why and fix it.</button>
+        <button type="button" class="suggestion">Is my site healthy right now?</button>
+        <button type="button" class="suggestion">Is anything unusual in the metrics?</button>
+      </div>
+    </section>
+  </main>
+
+  <form id="composer" class="composer" autocomplete="off">
+    <label for="input" class="sr-only">Message</label>
+    <textarea id="input" rows="1" maxlength="2000" placeholder="Describe the problem..." required></textarea>
+    <button id="send" type="submit" class="send" aria-label="Send message" disabled>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+    </button>
+  </form>
+  <p class="hint">Enter to send · Shift+Enter for a new line · Actions always need your approval</p>
+</div>
+
+<template id="t-approval">
+  <div class="approval" role="group" aria-label="Approval needed">
+    <div class="approval-head">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4v5c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7z"/></svg>
+      <span>Approval needed</span>
+    </div>
+    <p class="approval-what"></p>
+    <div class="approval-actions">
+      <button type="button" class="primary" data-decision="approve">Approve</button>
+      <button type="button" class="ghost" data-decision="reject">Reject</button>
+    </div>
+  </div>
+</template>
+
+<script src="/static/app.js"></script>
+</body>
+</html>
