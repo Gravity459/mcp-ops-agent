@@ -4,7 +4,13 @@ An AI ops assistant for a small hosted PHP site, built on the Model Context Prot
 Think of it as a mini Cloudways: an MCP server watches a Dockerized PHP + MySQL app,
 and an AI agent uses its tools to find out why the site is slow or broken.
 
-Work in progress (week of 7 Dec 2026).
+![Demo: the agent finds a stopped database, asks for approval, restarts it](docs/demo.gif)
+
+- **MCP server** (official Python SDK): metrics, logs, z-score anomaly detection, and
+  restart / cache actions that never run without confirmation (audit-logged).
+- **LangGraph agent** (Gemini free tier) as an MCP client, with human approval before any action.
+- **Chat page** with token streaming (FastAPI + Server-Sent Events) and in-chat Approve / Reject.
+- **Evals**: 12 fault-injection runs score 98%, enforced by a CI gate.
 
 ## Run the customer site
 
@@ -69,6 +75,19 @@ Two safety locks: the agent pauses for your y/n before `restart_app` or
 `clear_cache` (LangGraph human-in-the-loop), and the server itself refuses
 to act without `confirm=true`. The agent sends `confirm=true` only through
 that approval step; other MCP clients (like Claude Desktop) must ask first.
+
+## Chat page
+
+```
+uv run uvicorn web.app:app          # then open http://localhost:8000
+```
+
+You see each tool step live, the answer streams in word by word, and any
+action shows an **Approve / Reject** card first. The page talks to
+`POST /api/chat` and `POST /api/resume`, which stream Server-Sent Events
+(`tool`, `tool_result`, `token`, `approval`, `error`, `done`). One MCP
+connection is shared by all chats, so anomaly history is kept. It listens on
+localhost only; there is no login, so do not expose it publicly.
 
 ## Evals
 
