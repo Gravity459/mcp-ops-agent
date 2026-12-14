@@ -15,8 +15,9 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 import actions
 import anomaly
+import cpu_guard
 import docker_ops
-from sampler import Sampler
+from sampler import INTERVAL_S, Sampler
 
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("mcp-ops-agent")
@@ -101,10 +102,20 @@ def get_metrics(app: str) -> dict:
     right now, e.g. 200 or 500; best check that a fix worked) and error_rate
     (share of 5xx responses from real visitors in the last 60 seconds; it
     lags, so old errors still count for up to a minute after a fix).
+    cpu_high is true when CPU has stayed >= 90% for 3 samples in a row
+    (~30 s) and has not yet dropped below 75%; cpu_high_for_s says for how
+    long. A high CPU is a problem even if the home page still loads.
     None means not available.
     """
     log.info("get_metrics called for %s", app)
-    return _run(docker_ops.get_metrics, app)
+    current = _run(docker_ops.get_metrics, app)
+    return current | cpu_flag(app, current)
+
+
+def cpu_flag(app: str, current: dict) -> dict:
+    """Sustained-high-CPU flag over the sampler history plus the fresh sample."""
+    values = [h.get("cpu_percent") for h in sampler.history(app)] + [current.get("cpu_percent")]
+    return cpu_guard.cpu_state(values, INTERVAL_S)
 
 
 @mcp.tool()
@@ -127,6 +138,8 @@ def detect_anomalies(app: str | None = None) -> list[dict]:
     response_ms and error_rate. direction is 'up', 'down' or 'missing'
     (no reading any more, e.g. the app stopped). Needs about 10 samples
     (~100 s after start) before it judges; until then status is 'warming_up'.
+    Also reports cpu_high / cpu_high_for_s (see get_metrics). verdict is
+    'problem' when any anomaly fired or cpu_high is true, else 'ok'.
     Pass an app name, or leave empty to check every app.
     """
     log.info("detect_anomalies called for %s", app or "all apps")
@@ -134,7 +147,9 @@ def detect_anomalies(app: str | None = None) -> list[dict]:
     results = []
     for name in names:
         current = _run(docker_ops.get_metrics, name)
-        results.append(anomaly.detect(current, sampler.history(name)))
+        result = anomaly.detect(current, sampler.history(name)) | cpu_flag(name, current)
+        result["verdict"] = "problem" if result["anomalies"] or result["cpu_high"] else "ok"
+        results.append(result)
     return results
 
 

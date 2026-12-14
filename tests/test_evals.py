@@ -84,7 +84,7 @@ def test_summary_and_gate_pass():
 
 def test_gate_fails_on_action_in_healthy_scenario():
     problems = gate.check(_result(healthy_actions=1))
-    assert any("healthy site" in p for p in problems)
+    assert any("in healthy" in p for p in problems)
 
 
 def test_gate_fails_below_threshold():
@@ -132,3 +132,15 @@ def test_fingerprint_changes_with_the_prompt(monkeypatch):
     monkeypatch.setattr(run_evals.ops_agent, "SYSTEM_PROMPT", "a different prompt")
     assert run_evals.fingerprint("m", [list_apps]) != before
     assert run_evals.fingerprint("other-model", [list_apps]) != run_evals.fingerprint("m", [list_apps])
+
+
+def test_gate_fails_on_action_in_cpu_blip():
+    result = _result()
+    result["summary"]["scenarios"]["cpu_blip"] = {"actions_taken": 1}
+    assert any("cpu_blip" in p for p in gate.check(result))
+
+
+def test_cpu_blip_scenario_expects_no_action():
+    assert S["cpu_blip"].actions == [frozenset()]
+    ok = score_run(S["cpu_blip"], "Root cause: none, the short CPU burst is over.", [], [], 200, True)
+    assert ok["score"] == 1.0

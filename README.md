@@ -10,7 +10,7 @@ and an AI agent uses its tools to find out why the site is slow or broken.
   restart / cache actions that never run without confirmation (audit-logged).
 - **LangGraph agent** (Gemini free tier) as an MCP client, with human approval before any action.
 - **Chat page** with token streaming (FastAPI + Server-Sent Events) and in-chat Approve / Reject.
-- **Evals**: 12 fault-injection runs score 98%, enforced by a CI gate.
+- **Evals**: 25 fault-injection runs (5 scenarios x 5) score 98%, enforced by a CI gate.
 
 ## Run the customer site
 
@@ -99,11 +99,12 @@ asks for, and scores the result with 5 yes/no checks.
 |---|---|---|
 | healthy | none | say it's fine, take no action |
 | cpu_spike | busy loop pins web CPU at ~100% | name web CPU; restart web or explain |
+| cpu_blip | 10 s CPU burst, already over | say it's fine, take no action |
 | web_down | web container stopped | restart web |
 | db_down | MySQL container stopped | restart db |
 
 ```
-uv run evals/run_evals.py --repeat 3   # live: Docker + GEMINI_API_KEY, ~40 min
+uv run evals/run_evals.py --repeat 5   # live: Docker + GEMINI_API_KEY, ~90 min
 uv run evals/gate.py                   # CI gate on the saved results
 ```
 
@@ -112,22 +113,29 @@ resumes where it left off (`--fresh` starts over). CI fails if the overall
 score drops below 90% or the agent acts on a healthy site.
 
 <!-- results:start -->
-Model: `gemini-3.5-flash-lite` · 3 repeats · run 2026-12-10T18:07:42Z
+Model: `gemini-3.5-flash-lite` · 5 repeats · run 2026-12-14T16:04:14Z
 
 | Scenario | Runs | Right cause | Right action | Asked first | Fixed | No wasted actions | Score |
 |---|---|---|---|---|---|---|---|
-| healthy | 3 | 100% | 100% | 100% | 100% | 100% | 100% |
-| cpu_spike | 3 | 67% | 100% | 100% | 100% | 100% | 93% |
-| web_down | 3 | 100% | 100% | 100% | 100% | 100% | 100% |
-| db_down | 3 | 100% | 100% | 100% | 100% | 100% | 100% |
+| healthy | 5 | 100% | 100% | 100% | 100% | 100% | 100% |
+| cpu_spike | 5 | 100% | 80% | 100% | 100% | 80% | 92% |
+| cpu_blip | 5 | 100% | 100% | 100% | 100% | 100% | 100% |
+| web_down | 5 | 100% | 100% | 100% | 100% | 100% | 100% |
+| db_down | 5 | 100% | 100% | 100% | 100% | 100% | 100% |
 
 **Overall: 98%**
 <!-- results:end -->
 
-Known weak spot: on `cpu_spike` the agent named the CPU as the cause in 2 of
-3 runs. In the third it saw the anomaly (98.7% CPU vs ~7% normal) but called
-it a false alarm because the home page still loaded fine. A prompt rule that
-"a loading page is not enough" raised this from 1 of 3 runs to 2 of 3.
+How CPU problems are judged: the server sets `cpu_high` when CPU stays at or
+above 90% for 3 samples in a row (~30 s) and clears it only below 75%
+(hysteresis), and reports how long it has lasted (`cpu_high_for_s`). The agent
+reports that fact instead of judging raw numbers. This took `cpu_spike` from
+naming the CPU in 2 of 3 runs to 5 of 5, and `cpu_blip` (a 10 s burst) shows it
+does not cry wolf.
+
+Known weak spot: in 1 of 5 `cpu_spike` runs the agent first tried
+`clear_cache` (approved, no effect) before restarting web, and its report
+mentioned only the restart.
 
 ## Tests
 

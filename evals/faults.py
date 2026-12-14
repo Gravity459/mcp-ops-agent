@@ -45,6 +45,13 @@ def all_running(client) -> bool:
                for c in client.containers.list(all=True, filters={"label": "ops.app=true"}))
 
 
+def _spike(client, seconds: int) -> None:
+    """Busy loop inside the web container that ends by itself after `seconds`."""
+    _app(client, "web").exec_run(
+        ["sh", "-c", f"echo $$ > {SPIKE_PID}; exec timeout {seconds} sh -c 'while :; do :; done'"],
+        detach=True)
+
+
 def inject(client, fault: str | None) -> None:
     if fault is None:
         visit(client)
@@ -55,10 +62,13 @@ def inject(client, fault: str | None) -> None:
         _app(client, "web").stop(timeout=10)
     elif fault == "cpu_spike":
         # A busy loop inside the web container for 120 s (ends by itself).
-        _app(client, "web").exec_run(
-            ["sh", "-c", f"echo $$ > {SPIKE_PID}; exec timeout 120 sh -c 'while :; do :; done'"],
-            detach=True)
-        time.sleep(15)  # let the sampler record a couple of high CPU samples
+        _spike(client, seconds=120)
+        time.sleep(35)  # > 3 samples at 10 s, so the sustained cpu_high flag can trip
+        visit(client)
+    elif fault == "cpu_blip":
+        # A short 10 s burst that must NOT count as a problem.
+        _spike(client, seconds=10)
+        time.sleep(15)  # ask after the burst is over
         visit(client)
     else:
         raise ValueError(f"unknown fault {fault}")
