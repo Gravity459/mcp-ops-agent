@@ -39,6 +39,14 @@ SCENARIOS = [
         actions=[frozenset({("restart_app", "web")}), frozenset()],
     ),
     Scenario(
+        name="cpu_blip",
+        fault="cpu_blip",
+        question=HEALTHY_COMPLAINT,
+        # A 10 s burst that is already over: no cpu_high, nothing to fix.
+        cause=[["no ", "none", "nothing", "healthy", "normal", "not "]],
+        actions=[frozenset()],
+    ),
+    Scenario(
         name="web_down",
         fault="web_down",
         question=COMPLAINT,

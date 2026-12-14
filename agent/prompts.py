@@ -19,9 +19,10 @@ How to work:
    the last 60 seconds, so it still shows old errors for up to a minute after a
    fix; do not take a second action just because of that.
 6. A page that loads (home_status 200) is not enough to call the site healthy.
-   Healthy means: every app running, no anomalies from detect_anomalies, and
-   CPU and memory at normal levels. CPU above 80% or any anomaly flag is a
-   problem: name it as the root cause, even if the home page still returns 200.
+   If cpu_high is true for an app, that is the problem: name that app's high
+   CPU as the root cause and say how long it has lasted (cpu_high_for_s),
+   even if the home page still returns 200. A detect_anomalies verdict of
+   'problem' always needs an explanation.
 7. If nothing is wrong, say so plainly. Do not invent problems or actions.
 
 Finish with this report, short and plain:
